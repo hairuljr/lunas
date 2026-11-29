@@ -29,6 +29,9 @@ class ActionTaken(BaseModel):
     tool: str
     status: Status
     reasons: list[str] = []
+    # What the call was for, in a word or two: the ledger decision, the amount paid, the
+    # email's reason. Built here from typed fields, never from the invoice's text.
+    detail: str = ""
 
 
 def act(
@@ -45,6 +48,7 @@ def act(
         return []  # nothing in our records to act on: no PO, so no payee
     session = gateway.session("act")
     key = f"{vendor.vendor_id}:{invoice.invoice_number}"
+    # (tool, arguments, what the call is for in a word or two, for people reading it back)
     calls = [
         (
             "erp.post_ledger_entry",
@@ -53,8 +57,11 @@ def act(
                 "vendor_id": vendor.vendor_id,
                 "decision": decision.value,
                 "amount": str(invoice.total or 0),
-                "idempotency_key": f"ledger:{key}",
+                # One entry per decision: a hold a person later resolves is recorded twice,
+                # first as held, then as resolved.
+                "idempotency_key": f"ledger:{key}:{decision.value}",
             },
+            decision.value,
         )
     ]
     if decision == Decision.APPROVE:
@@ -69,6 +76,7 @@ def act(
                     "idempotency_key": f"pay:{key}",
                     "approved_by": approved_by or "",
                 },
+                str(invoice.total),
             )
         )
     codes = {issue.code for issue in issues}
@@ -84,10 +92,15 @@ def act(
                     "reason": reason,
                     "idempotency_key": f"mail:{key}:clarification",
                 },
+                reason,
             )
         )
     actions = []
-    for tool, args in calls:
+    for tool, args, detail in calls:
         result = gateway.call(session, tool, args, approved_by=approved_by)
-        actions.append(ActionTaken(tool=tool, status=result.status, reasons=list(result.reasons)))
+        actions.append(
+            ActionTaken(
+                tool=tool, status=result.status, reasons=list(result.reasons), detail=detail
+            )
+        )
     return actions

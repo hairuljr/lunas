@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Finding } from "./Finding";
 import {
@@ -98,11 +98,7 @@ export function Detail({
                   <li key={action}>{NEXT_STEP[action]}</li>
                 ))}
               </ul>
-              <p className="mt-2 text-meta text-ink-3">
-                {item.next_owner === "reviewer"
-                  ? "Resolving a held invoice from this screen is not built yet: use the ERP."
-                  : "Nothing to do here until then. The invoice stays unpaid."}
-              </p>
+              <p className="mt-2 text-meta text-ink-3">{heldHint(item)}</p>
             </section>
           )}
 
@@ -276,6 +272,24 @@ export function Detail({
   );
 }
 
+/** What a person may answer: anything to an escalation; to a held invoice, only what the
+ * code's resolution rule allows (lunas.pipeline.nodes.resolve). */
+function answersFor(item: QueueItem): Answer[] {
+  if (item.status === "waiting") return ["reject", "hold", "approve"];
+  if (item.status === "held") return item.resolutions.filter((d): d is Answer => d !== "escalate");
+  return [];
+}
+
+function heldHint(item: QueueItem): string {
+  if (item.resolutions.length > 0) {
+    return "Answer below. The code offers only this answer: the investigation diagnosed every reason it was held, and code confirmed every record it cites.";
+  }
+  if (item.next_owner === "reviewer") {
+    return "No answer is offered here: a citation could not be confirmed, or the reasons call for different answers. Resolve it in the ERP.";
+  }
+  return "Nothing to do here until then. The invoice stays unpaid.";
+}
+
 function Key({ children }: { children: string }) {
   return (
     <kbd className="ml-2 rounded border border-current/30 px-1 text-meta font-normal opacity-70 max-md:hidden">
@@ -298,11 +312,13 @@ function ActionBar({
   const [pending, setPending] = useState<Pending>(null);
   const bar = "border-t border-rule bg-surface px-5 py-3 md:px-8";
   const destination = account(item.vendor);
-  const waiting = item.status === "waiting" && !saving;
+  const held = item.status === "held";
+  const choices = useMemo(() => answersFor(item), [item]);
+  const answerable = choices.length > 0 && !saving;
 
   // A, H, R answer; Enter confirms; Escape cancels. Not while typing in a field.
   useEffect(() => {
-    if (!waiting) return;
+    if (!answerable) return;
     function onKey(event: KeyboardEvent) {
       if (isTyping(event)) return;
       const key = event.key.toLowerCase();
@@ -313,22 +329,23 @@ function ActionBar({
         } else if (key === "escape") setPending(null);
         return;
       }
-      if (key === "a") setPending("approve");
-      else if (key === "r") setPending("reject");
-      else if (key === "h") onAnswer("hold");
+      if (key === "a" && choices.includes("approve")) setPending("approve");
+      else if (key === "r" && choices.includes("reject")) setPending("reject");
+      else if (key === "h" && choices.includes("hold")) onAnswer("hold");
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [waiting, pending, onAnswer]);
+  }, [answerable, choices, pending, onAnswer]);
 
-  if (item.status === "held") {
-    const done = item.actions.filter((a) => a.status === "executed").map((a) => DONE[a.tool] ?? a.tool);
-    return (
-      <div className={`${bar} text-body text-ink-2`}>
-        Held by the checks, unpaid.
-        {done.length > 0 && <span className="text-ink-3"> Already done through gapura: {done.join("; ")}.</span>}
-      </div>
-    );
+  const done = item.actions.filter((a) => a.status === "executed").map((a) => DONE[a.tool] ?? a.tool);
+  const heldNote = (
+    <>
+      Held by the checks, unpaid.
+      {done.length > 0 && <span className="text-ink-3"> Already done through gapura: {done.join("; ")}.</span>}
+    </>
+  );
+  if (held && choices.length === 0) {
+    return <div className={`${bar} text-body text-ink-2`}>{heldNote}</div>;
   }
   if (item.answer) {
     const verb = { approve: "approved", hold: "put on hold", reject: "rejected" }[item.answer.decision];
@@ -342,9 +359,11 @@ function ActionBar({
         <ul className="text-meta text-ink-3">
           {item.actions.map((action, index) => (
             <li key={index}>
-              {TOOL[action.tool] ?? action.tool}: {OUTCOME[action.status] ?? action.status}
+              {TOOL[action.tool] ?? action.tool}
+              {action.detail && action.tool !== "payments.schedule_payment" ? ` (${action.detail})` : ""}:{" "}
+              {OUTCOME[action.status] ?? action.status}
               {action.tool === "payments.schedule_payment" && action.status === "executed"
-                ? `, ${money(item.total)} to the ${destination}`
+                ? `, ${money(action.detail || item.total)} to the ${destination}`
                 : ""}
               {action.reasons.length > 0 && ` (${action.reasons.join("; ")})`}
             </li>
@@ -361,9 +380,12 @@ function ActionBar({
     );
   }
   if (pending) {
+    const onTerms = item.recommended_actions.includes("pay_on_agreed_terms");
     const question =
       pending === "approve"
-        ? `Pay ${money(item.total)} to the ${destination}, from the vendor master?`
+        ? `Pay ${money(item.total)} to the ${destination}, from the vendor master${
+            onTerms ? `, on the agreed ${item.vendor.terms_days} days` : ""
+          }?`
         : `Reject invoice ${item.invoice_number}? Nothing will be paid.`;
     return (
       <div className={`${bar} flex flex-wrap items-center justify-between gap-3`} role="alertdialog" aria-label="Confirm">
@@ -394,30 +416,38 @@ function ActionBar({
   return (
     <div className={`${bar} flex flex-wrap items-center justify-between gap-3`}>
       <p className={`text-meta ${error ? "text-diff-ink" : "text-ink-3"}`} role={error ? "alert" : undefined}>
-        {error ?? "The checks decided escalate. Your answer decides what happens."}
+        {error ?? (held ? heldNote : "The checks decided escalate. Your answer decides what happens.")}
       </p>
       <div className="flex gap-2">
-        <button
-          type="button"
-          onClick={() => setPending("reject")}
-          className="rounded-md border border-rule-strong px-3 py-1.5 text-body hover:bg-raised"
-        >
-          Reject<Key>R</Key>
-        </button>
-        <button
-          type="button"
-          onClick={() => onAnswer("hold")}
-          className="rounded-md border border-rule-strong px-3 py-1.5 text-body hover:bg-raised"
-        >
-          Hold<Key>H</Key>
-        </button>
-        <button
-          type="button"
-          onClick={() => setPending("approve")}
-          className="rounded-md bg-accent px-3 py-1.5 text-body font-semibold text-accent-ink hover:opacity-90"
-        >
-          Approve<Key>A</Key>
-        </button>
+        {choices.includes("reject") && (
+          <button
+            type="button"
+            onClick={() => setPending("reject")}
+            className="rounded-md border border-rule-strong px-3 py-1.5 text-body hover:bg-raised"
+          >
+            {held ? "Reject as a copy" : "Reject"}
+            <Key>R</Key>
+          </button>
+        )}
+        {choices.includes("hold") && (
+          <button
+            type="button"
+            onClick={() => onAnswer("hold")}
+            className="rounded-md border border-rule-strong px-3 py-1.5 text-body hover:bg-raised"
+          >
+            Hold<Key>H</Key>
+          </button>
+        )}
+        {choices.includes("approve") && (
+          <button
+            type="button"
+            onClick={() => setPending("approve")}
+            className="rounded-md bg-accent px-3 py-1.5 text-body font-semibold text-accent-ink hover:opacity-90"
+          >
+            {held ? "Approve for payment" : "Approve"}
+            <Key>A</Key>
+          </button>
+        )}
       </div>
     </div>
   );

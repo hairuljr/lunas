@@ -91,21 +91,14 @@ def test_bad_requests_are_refused(api):
 def test_a_held_invoice_says_who_moves_it_on(api):
     from lunas.api.queue import queue_item
     from lunas.pipeline.graph import InvoiceState
-    from lunas.pipeline.nodes.investigate import Diagnosis, ExceptionCause, InvestigationReport
+    from lunas.pipeline.nodes.investigate import ExceptionCause
+    from tests.support import investigation
 
     _, _, erp = api
     OVERCHARGE, SEPARATE = ExceptionCause.OVERCHARGE, ExceptionCause.SEPARATE_DELIVERY
 
     def held(*causes: ExceptionCause | None):
-        report = InvestigationReport(
-            diagnoses=[
-                Diagnosis(issue_code="possible_duplicate", cause=c, evidence=[], explanation="")
-                for c in causes
-                if c
-            ],
-            turns=1,
-            finished=True,
-        )
+        report = investigation(*[c for c in causes if c], code="possible_duplicate")
         state = InvoiceState(path="x.pdf", decision="hold", investigation=report)
         return queue_item("t/x.pdf", state, None, erp)
 

@@ -17,6 +17,11 @@
       },
       "ActionTaken": {
         "properties": {
+          "detail": {
+            "default": "",
+            "title": "Detail",
+            "type": "string"
+          },
           "reasons": {
             "default": [],
             "items": {
@@ -616,6 +621,14 @@
             "title": "Recommended Actions",
             "type": "array"
           },
+          "resolutions": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Decision"
+            },
+            "title": "Resolutions",
+            "type": "array"
+          },
           "route": {
             "anyOf": [
               {
@@ -769,7 +782,7 @@
   "paths": {
     "/api/answers/{thread_id}": {
       "post": {
-        "description": "Resume an invoice waiting for approval with a person's answer. Approving pays the\nvendor master's account through gapura; the invoice's own account is never used.",
+        "description": "A person's answer: to an invoice waiting for approval, or to one the checks held\nwhere its `resolutions` allow it (409 otherwise). Approving pays the vendor master's\naccount through gapura; the invoice's own account is never used.",
         "operationId": "answer",
         "parameters": [
           {

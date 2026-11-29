@@ -20,7 +20,8 @@ export function useQueue() {
   });
 }
 
-/** Resume an invoice with a person's answer; the server's result replaces the cached item. */
+/** A person's answer: to an invoice waiting for approval, or to one the checks held. The
+ * server's result replaces the cached item. */
 export function useAnswer() {
   const client = useQueryClient();
   return useMutation({
@@ -32,7 +33,7 @@ export function useAnswer() {
       if (error) {
         throw new Error(
           response.status === 409
-            ? "Someone already answered this invoice. The queue has been refreshed."
+            ? "This invoice cannot take that answer now: someone may have answered it. The queue has been refreshed."
             : "The answer was not saved. Try again; nothing was paid.",
         );
       }

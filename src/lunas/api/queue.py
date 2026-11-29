@@ -22,6 +22,7 @@ from lunas.pipeline.graph import Approval, ApprovalRequest, InvoiceState
 from lunas.pipeline.nodes.act import ActionTaken
 from lunas.pipeline.nodes.investigate import Action, Owner, next_owner
 from lunas.pipeline.nodes.match import received_by_item
+from lunas.pipeline.nodes.resolve import resolutions
 from lunas.text import digits, normalize
 
 # waiting: stopped at approval. answered: a person answered. held: the checks held it.
@@ -112,6 +113,8 @@ class QueueItem(BaseModel):
     recommended_actions: list[Action] = []
     next_owner: Owner | None = None
     held_group: HeldGroup | None = None  # held invoices only
+    # The answers a person may give to a held invoice (lunas.pipeline.nodes.resolve).
+    resolutions: list[Decision] = []
     # What the scanner found aimed at a model.
     flags: list[Flag] = []
     # The person's answer, and what step 10 then did through gapura.
@@ -222,6 +225,9 @@ def queue_item(
         recommended_actions=actions,
         next_owner=owner,
         held_group=_held_group(owner) if status == "held" else None,
+        resolutions=resolutions(
+            state.decision, state.approval is not None, state.reasons, state.investigation
+        ),
         answer=state.approval,
         actions=state.actions,
         flags=[

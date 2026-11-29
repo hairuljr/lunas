@@ -39,3 +39,18 @@ def invoice_for(erp: ErpData, total: str, number: str = "INV-ACT-1") -> tuple[Ve
         total=Decimal(total),
         bank_account="9999999999",
     )
+
+
+def investigation(*causes, code: str = "payment_terms_mismatch", checked: bool = True):
+    """An investigation report with one diagnosis per cause, evidence confirmed by code unless
+    `checked` is False."""
+    from lunas.pipeline.nodes.investigate import Diagnosis, InvestigationReport
+
+    return InvestigationReport(
+        diagnoses=[
+            Diagnosis(issue_code=code, cause=c, evidence=[], explanation="", evidence_valid=checked)
+            for c in causes
+        ],
+        turns=1,
+        finished=True,
+    )

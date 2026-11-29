@@ -15,8 +15,9 @@ decision log in SPEC.md holds the reasons, git holds the history.
 Last updated 2026-11-29. Weeks 1-3 are merged into `main` (hairuljr/lunas#1). Week 4 is
 in progress on branch `week4-packaging`: pass^3, the Postgres backoffice with the mock
 servers over stdio, the app image, the review API and the approval queue UI are committed.
-Held invoices show the code's next step and who takes it; resolving one from the UI (an
-override path for separate deliveries, shorter terms and resubmissions) is not built.
+Held invoices show the code's next step and who takes it, and a person may resolve the
+ones the code allows (separate deliveries and shorter terms: approve; resubmissions:
+reject).
 Plan: `docs/week4_packaging_roadmap.md`. The owner merges and pushes.
 
 ### What exists
@@ -56,9 +57,13 @@ Plan: `docs/week4_packaging_roadmap.md`. The owner merges and pushes.
   `Gateway.authorize`d as role `investigator`, mapped to the records it reads
   (`GAPURA_TOOLS`); `contracts.search` is in the policy, authorized, not pinned.
 - Review API (`lunas.api.app`, FastAPI, `lunas serve`): `GET /api/queue` (waiting,
-  answered, held), `GET /api/queue/{thread}`, `POST /api/answers/{thread}` (resumes the
-  graph exactly as `lunas approve`, acting through gapura and the stdio servers; 409 when
-  not waiting). Response shape `lunas.api.queue.QueueItem` marks where each value comes
+  answered, held), `GET /api/queue/{thread}`, `POST /api/answers/{thread}` (same function as
+  `lunas approve`, `resume_approval`: resumes an invoice waiting for approval, or answers
+  a held one only where `pipeline/nodes/resolve.py` allows it, i.e. every held reason
+  diagnosed, every citation confirmed by code, one answer for all, no security finding,
+  written as the approval node's output; either way act runs through gapura and the stdio
+  servers; 409 otherwise; `actions` is appended, and the ledger keeps one entry per
+  decision). Response shape `lunas.api.queue.QueueItem` marks where each value comes
   from (vendor master and PO, or `from_document`) and keeps model-written text apart.
   No authentication yet: the approver is whoever the request names.
 - Review UI (`ui/`, React 19 + Vite 8 + TypeScript 7 + Tailwind 4, TanStack Query): the

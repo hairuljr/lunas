@@ -10,11 +10,12 @@ answer. Nothing else in the graph waits for anyone, so a batch or an eval runs t
 records which invoices stopped, and where.
 """
 
+import operator
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.checkpoint.postgres import PostgresSaver
@@ -45,6 +46,7 @@ from lunas.pipeline.nodes.investigate import (
 )
 from lunas.pipeline.nodes.investigate import investigate as run_investigation
 from lunas.pipeline.nodes.read import first_backend, read_invoice
+from lunas.pipeline.nodes.resolve import resolutions
 from lunas.pipeline.nodes.route import Route, route_invoice
 from lunas.retrieval.retriever import ContractRetriever
 from lunas.telemetry import set_attributes, span
@@ -89,7 +91,8 @@ class InvoiceState(BaseModel):
     # The scanner's verdict on the raw text (step 2), found where the text is read.
     screening: list[Issue] = []
     # What step 10 did through gapura. Empty when the graph runs without a gateway.
-    actions: list[ActionTaken] = []
+    # Appended, not replaced: a hold a person later resolves acts a second time.
+    actions: Annotated[list[ActionTaken], operator.add] = []
 
 
 def needs_approval(state: InvoiceState) -> bool:
@@ -304,13 +307,32 @@ def read_state(
     )
 
 
+class UnknownInvoice(LookupError):
+    """The checkpointer holds no invoice under this thread id."""
+
+
 def resume_approval(graph: CompiledStateGraph, thread_id: str, answer: Approval) -> InvoiceState:
-    """Continue an invoice that stopped at approval. Refuses one that is not waiting."""
-    snapshot = graph.get_state(config(thread_id))
-    if "approval" not in snapshot.next:
-        raise ValueError(f"{thread_id} is not waiting for approval")
-    graph.invoke(Command(resume=answer.model_dump(mode="json")), config(thread_id))
-    return InvoiceState.model_validate(graph.get_state(config(thread_id)).values)
+    """A person's answer to an invoice. One that stopped at approval resumes there; one the
+    checks held continues only with an answer `resolutions` allows, written as the approval
+    node's output, so either way the graph goes on to act exactly as after an approval:
+    through gapura, paying only the vendor master's account. Anything else is refused."""
+    state, request = read_state(graph, thread_id)
+    if state is None:
+        raise UnknownInvoice(f"No invoice {thread_id}")
+    if request is not None:
+        resume = Command(resume=answer.model_dump(mode="json"))
+    else:
+        allowed = resolutions(
+            state.decision, state.approval is not None, state.reasons, state.investigation
+        )
+        if answer.decision not in allowed:
+            raise ValueError(
+                f"{thread_id} is not waiting for approval and cannot be answered "
+                f"{answer.decision.value} (allowed: {[d.value for d in allowed] or 'nothing'})"
+            )
+        graph.update_state(config(thread_id), {"approval": answer}, as_node="approval")
+        resume = None
+    return InvoiceState.model_validate(graph.invoke(resume, config(thread_id)))
 
 
 def thread_ids(checkpointer) -> list[str]:

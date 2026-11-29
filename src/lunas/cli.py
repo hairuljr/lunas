@@ -241,9 +241,10 @@ def backoffice(args: argparse.Namespace) -> int:
 def serve(args: argparse.Namespace) -> int:
     import uvicorn
 
-    from lunas.api.app import create_app
-
-    uvicorn.run(create_app(), host=args.host, port=args.port)
+    # A factory, so --reload can import it afresh in its worker.
+    uvicorn.run(
+        "lunas.api.app:create_app", factory=True, host=args.host, port=args.port, reload=args.reload
+    )
     return 0
 
 
@@ -299,6 +300,7 @@ def main() -> None:
     serve_parser = commands.add_parser("serve", help="the review API (and the built UI)")
     serve_parser.add_argument("--host", default="127.0.0.1")
     serve_parser.add_argument("--port", type=int, default=8000)
+    serve_parser.add_argument("--reload", action="store_true", help="restart on code changes")
     serve_parser.set_defaults(handler=serve)
 
     args = parser.parse_args()

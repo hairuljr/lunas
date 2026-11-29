@@ -27,6 +27,7 @@ from lunas.gapura import stdio_gateway
 from lunas.models import Decision
 from lunas.pipeline.graph import (
     Approval,
+    UnknownInvoice,
     build_graph,
     postgres_checkpointer,
     read_state,
@@ -41,6 +42,15 @@ class AnswerRequest(BaseModel):
     decision: Literal["approve", "hold", "reject"]
     approver: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
     note: str = Field("", max_length=2000)
+
+
+def approval_of(body: AnswerRequest) -> Approval:
+    return Approval(
+        decision=Decision(body.decision),
+        approver=body.approver,
+        note=body.note,
+        decided_at=datetime.now(UTC),
+    )
 
 
 class Runtime:
@@ -103,20 +113,16 @@ def create_app(runtime: Runtime | None = None) -> FastAPI:
 
     @app.post("/api/answers/{thread_id:path}", operation_id="answer")
     def answer(thread_id: str, body: AnswerRequest, request: Request) -> QueueItem:
-        """Resume an invoice waiting for approval with a person's answer. Approving pays the
-        vendor master's account through gapura; the invoice's own account is never used."""
+        """A person's answer: to an invoice waiting for approval, or to one the checks held
+        where its `resolutions` allow it (409 otherwise). Approving pays the vendor master's
+        account through gapura; the invoice's own account is never used."""
         runtime = current(request)
-        approval = Approval(
-            decision=Decision(body.decision),
-            approver=body.approver,
-            note=body.note,
-            decided_at=datetime.now(UTC),
-        )
         try:
-            state = resume_approval(runtime.graph, thread_id, approval)
+            state = resume_approval(runtime.graph, thread_id, approval_of(body))
+        except UnknownInvoice as error:
+            raise HTTPException(404, str(error)) from None
         except ValueError as error:
-            status = 404 if read_state(runtime.graph, thread_id)[0] is None else 409
-            raise HTTPException(status, str(error)) from None
+            raise HTTPException(409, str(error)) from None
         return queue_item(thread_id, state, None, runtime.erp)
 
     if UI_DIST.is_dir():  # the built UI, served from the same origin

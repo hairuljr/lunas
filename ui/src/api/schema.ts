@@ -15,8 +15,9 @@ export interface paths {
         put?: never;
         /**
          * Answer
-         * @description Resume an invoice waiting for approval with a person's answer. Approving pays the
-         *     vendor master's account through gapura; the invoice's own account is never used.
+         * @description A person's answer: to an invoice waiting for approval, or to one the checks held
+         *     where its `resolutions` allow it (409 otherwise). Approving pays the vendor master's
+         *     account through gapura; the invoice's own account is never used.
          */
         post: operations["answer"];
         delete?: never;
@@ -87,6 +88,11 @@ export interface components {
         Action: "request_credit_note" | "request_corrected_invoice" | "wait_for_goods_receipt" | "reject_as_duplicate" | "confirm_separate_delivery" | "pay_on_agreed_terms" | "fix_purchase_order" | "manual_review";
         /** ActionTaken */
         ActionTaken: {
+            /**
+             * Detail
+             * @default
+             */
+            detail: string;
             /**
              * Reasons
              * @default []
@@ -285,6 +291,11 @@ export interface components {
              * @default []
              */
             recommended_actions: components["schemas"]["Action"][];
+            /**
+             * Resolutions
+             * @default []
+             */
+            resolutions: components["schemas"]["Decision"][];
             /** Route */
             route: string | null;
             /**
