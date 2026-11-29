@@ -59,6 +59,7 @@ tools:
       amount_above: 50000000
   mail.send_vendor_email:
     labels: [writes, can_exfiltrate]
+    idempotency_key: idempotency_key
     constraints: [template_only]
   mail.send_email:
     labels: [writes, can_exfiltrate]

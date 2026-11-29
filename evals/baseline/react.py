@@ -484,6 +484,13 @@ def main() -> int:
         help="keep finished invoices in evals/cache/baseline/ and skip them on the next run",
     )
     parser.add_argument(
+        "--cache-dir",
+        type=Path,
+        default=CACHE_DIR,
+        help="where --cache keeps them: a fresh directory per run makes a run independent "
+        "(pass^k: evals/e2e/pass_k.py)",
+    )
+    parser.add_argument(
         "--split",
         choices=SPLIT_CHOICES,
         default="dev",
@@ -528,7 +535,7 @@ def main() -> int:
             [host, settings.llm_model, prompt, TOOLS, MAX_TURNS, records_behind_tools]
         ).encode()
     ).hexdigest()[:16]
-    cache_dir = CACHE_DIR / key
+    cache_dir = args.cache_dir / key
 
     def one(record: GroundTruth) -> tuple[AgentResult, bool]:
         document = hashlib.sha256((data_dir / record.file).read_bytes()).hexdigest()[:16]

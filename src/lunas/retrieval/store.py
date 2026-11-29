@@ -6,6 +6,7 @@ from collections.abc import Sequence
 
 import psycopg
 
+from lunas.db import identifier
 from lunas.models import Contract, ContractClause
 
 TABLE = "contract_clauses"
@@ -27,9 +28,7 @@ def chunk_text(contract: Contract, clause: ContractClause) -> str:
 
 class ClauseStore:
     def __init__(self, database_url: str, table: str = TABLE) -> None:
-        if not re.fullmatch(r"[a-z_][a-z0-9_]*", table):
-            raise ValueError(f"invalid table name {table!r}")
-        self.table = table
+        self.table = identifier(table)
         self._connection = psycopg.connect(database_url, autocommit=True)
 
     def close(self) -> None:

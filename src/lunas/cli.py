@@ -3,9 +3,11 @@
     uv run lunas run        every invoice PDF in the data directory, from PDF to decision
     uv run lunas pending    invoices stopped at the approval checkpoint
     uv run lunas approve    a person's answer for one of them; the invoice then resumes
+    uv run lunas backoffice what the mock servers have paid, posted and sent
 
-Checkpoints go to Postgres when it is reachable, so an invoice waiting for approval
-survives a restart; without it they live in memory and `pending` has nothing to show.
+Checkpoints and the backoffice go to Postgres when it is reachable, so an invoice waiting
+for approval survives a restart and a payment is never made twice across runs; the mock
+servers then run as their own processes over stdio. Without Postgres both live in memory.
 """
 
 import argparse
@@ -17,11 +19,10 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
-import psycopg
-
 from lunas.config import Settings
+from lunas.db import database_up
 from lunas.erp import ErpData
-from lunas.gapura import local_gateway
+from lunas.gapura import local_gateway, stdio_gateway
 from lunas.llm import LLMNotConfiguredError, build_client
 from lunas.models import Decision
 from lunas.pipeline.graph import (
@@ -34,6 +35,7 @@ from lunas.pipeline.graph import (
 )
 from lunas.pipeline.run import process_invoices
 from lunas.retrieval.retriever import build_retriever
+from lunas.servers import PostgresBackoffice
 from lunas.telemetry import configure_tracing, shutdown_tracing
 
 INVOICE_DIR = "invoices"
@@ -48,13 +50,23 @@ def find_invoices(data_dir: Path) -> list[Path]:
     return paths
 
 
+def load_settings(args: argparse.Namespace) -> Settings:
+    """Settings with `--data` applied, once: the stdio servers get it from here too."""
+    settings = Settings()
+    return settings.model_copy(update={"data_dir": args.data or settings.data_dir})
+
+
+def durable(settings: Settings, required: bool = False) -> bool:
+    """Whether Postgres answers: then checkpoints and the backoffice are kept."""
+    error = database_up(settings.database_url)
+    if error and required:
+        raise SystemExit(f"This needs Postgres (podman compose up -d): {error}")
+    return error is None
+
+
 @contextmanager
-def checkpoints(settings: Settings, required: bool = False) -> Iterator:
-    try:
-        psycopg.connect(settings.database_url, connect_timeout=3).close()
-    except psycopg.OperationalError as error:
-        if required:
-            raise SystemExit(f"Approvals need Postgres (podman compose up -d): {error}") from None
+def checkpoints(settings: Settings, kept: bool) -> Iterator:
+    if not kept:
         print("Checkpoints in memory only: no database.", file=sys.stderr)
         yield memory_checkpointer()
         return
@@ -62,10 +74,22 @@ def checkpoints(settings: Settings, required: bool = False) -> Iterator:
         yield saver
 
 
+@contextmanager
+def gateway(settings: Settings, erp: ErpData, kept: bool) -> Iterator[tuple]:
+    """With Postgres, the mock servers run as their own processes over stdio and what they
+    pay, post and send is kept; without it they run in this process and it is not."""
+    if not kept:
+        print("Backoffice in memory only: no database.", file=sys.stderr)
+        with local_gateway(erp) as pair:
+            yield pair
+        return
+    with stdio_gateway(erp, settings) as pair:
+        yield pair
+
+
 def run(args: argparse.Namespace) -> int:
-    settings = Settings()
-    data_dir = args.data or settings.data_dir
-    paths = find_invoices(data_dir)[: args.limit]
+    settings = load_settings(args)
+    paths = find_invoices(settings.data_dir)[: args.limit]
     try:
         client = build_client(settings, args.cache)
     except LLMNotConfiguredError as error:
@@ -83,8 +107,13 @@ def run(args: argparse.Namespace) -> int:
             if args.vision
             else None
         )
-        erp = ErpData.load(data_dir)
-        with checkpoints(settings) as saver, local_gateway(erp) as (gateway, office):
+        erp = ErpData.load(settings.data_dir)
+        kept = durable(settings)
+        with (
+            checkpoints(settings, kept) as saver,
+            gateway(settings, erp, kept) as (gapura, office),
+        ):
+            before = office.counts()
             results = process_invoices(
                 paths,
                 erp,
@@ -96,8 +125,10 @@ def run(args: argparse.Namespace) -> int:
                 saver,
                 run_id,
                 vision_client,
-                gateway=gateway,
+                gateway=gapura,
             )
+            after = office.counts()
+            paid, sent = (after[name] - before[name] for name in ("payments", "outbox"))
     finally:
         shutdown_tracing()  # flushes: a CLI that just exits loses its last spans
     for result in results:
@@ -110,9 +141,10 @@ def run(args: argparse.Namespace) -> int:
     summary = ", ".join(f"{count} {decision}" for decision, count in sorted(counts.items()))
     waiting = sum(result.status == "awaiting_approval" for result in results)
     print(f"\n{len(results)} invoices via {client.model}: {summary}; {waiting} wait for approval")
+    where = "kept in Postgres" if kept else "in memory, gone after this run"
     print(
-        f"Acted through gapura (mock servers): {len(office.payments)} payments scheduled, "
-        f"{len(office.outbox)} vendor emails sent"
+        f"Acted through gapura (mock servers, {where}): {paid} payments scheduled, "
+        f"{sent} vendor emails sent"
     )
     print(f"Run {run_id}. Answer with: uv run lunas approve {run_id}/<file> --decision ...")
     if tracing:
@@ -129,9 +161,9 @@ def run(args: argparse.Namespace) -> int:
 
 
 def pending(args: argparse.Namespace) -> int:
-    settings = Settings()
-    erp = ErpData.load(args.data or settings.data_dir)
-    with checkpoints(settings, required=True) as saver:
+    settings = load_settings(args)
+    erp = ErpData.load(settings.data_dir)
+    with checkpoints(settings, durable(settings, required=True)) as saver:
         waiting = pending_approvals(build_graph(erp, None, settings, saver), saver)
     for thread_id, request in waiting.items():
         print(
@@ -144,16 +176,17 @@ def pending(args: argparse.Namespace) -> int:
 
 
 def approve(args: argparse.Namespace) -> int:
-    settings = Settings()
-    erp = ErpData.load(args.data or settings.data_dir)
+    settings = load_settings(args)
+    erp = ErpData.load(settings.data_dir)
     answer = Approval(
         decision=Decision(args.decision),
         approver=args.approver,
         note=args.note,
         decided_at=datetime.now(UTC),
     )
-    with checkpoints(settings, required=True) as saver, local_gateway(erp) as (gateway, _):
-        graph = build_graph(erp, None, settings, saver, gateway=gateway)
+    kept = durable(settings, required=True)
+    with checkpoints(settings, kept) as saver, gateway(settings, erp, kept) as (gapura, _):
+        graph = build_graph(erp, None, settings, saver, gateway=gapura)
         try:
             state = resume_approval(graph, args.thread_id, answer)
         except ValueError as error:
@@ -165,6 +198,33 @@ def approve(args: argparse.Namespace) -> int:
     )
     for action in state.actions:
         print(f"  {action.tool}: {action.status.value} {'; '.join(action.reasons)}")
+    return 0
+
+
+def backoffice(args: argparse.Namespace) -> int:
+    settings = load_settings(args)
+    durable(settings, required=True)
+    office = PostgresBackoffice(
+        ErpData.load(settings.data_dir),
+        settings.database_url,
+        settings.backoffice_prefix,
+    )
+    try:
+        payments, ledger, outbox = office.payments, office.ledger, office.outbox
+    finally:
+        office.close()
+    for payment in payments[-args.last :]:
+        print(
+            f"paid    {payment.invoice_number:<16}{payment.vendor_id:<8}{payment.amount:>16,} "
+            f"to {payment.bank_account}  {payment.approved_by or ''}"
+        )
+    for email in outbox[-args.last :]:
+        print(f"emailed {email.to:<36} {email.subject}")
+    decisions = Counter(entry.decision for entry in ledger)
+    print(
+        f"{len(payments)} payments, {len(outbox)} emails; ledger: "
+        + (", ".join(f"{n} {d}" for d, n in sorted(decisions.items())) or "empty")
+    )
     return 0
 
 
@@ -203,6 +263,13 @@ def main() -> None:
     approve_parser.add_argument("--note", default="")
     approve_parser.add_argument("--data", type=Path, help="dataset directory (default: data/out)")
     approve_parser.set_defaults(handler=approve)
+
+    office_parser = commands.add_parser(
+        "backoffice", help="what the mock servers have paid, posted and sent"
+    )
+    office_parser.add_argument("--last", type=int, default=20, help="rows to show (default 20)")
+    office_parser.add_argument("--data", type=Path, help="dataset directory (default: data/out)")
+    office_parser.set_defaults(handler=backoffice)
 
     args = parser.parse_args()
     raise SystemExit(args.handler(args))

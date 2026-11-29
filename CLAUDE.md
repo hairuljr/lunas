@@ -12,8 +12,11 @@ decision log. Update its decision log when a design decision changes.
 Update this section at the end of each working session. Keep it current, not a diary: the
 decision log in SPEC.md holds the reasons, git holds the history.
 
-Last updated 2026-11-24. Weeks 1, 2 and 3 are built (week 3 not yet committed). Work is on
-branch `week2-data-classes`, PR hairuljr/lunas#1 (open; the owner commits and pushes).
+Last updated 2026-11-29. Weeks 1-3 are merged into `main` (hairuljr/lunas#1). Week 4 is
+in progress on branch `week4-packaging` (uncommitted): pass^3 on the free rdhx proxy, the
+Postgres backoffice with the mock servers over stdio, the app image. Plan:
+`docs/week4_packaging_roadmap.md`; UI stack decided (SPEC decision log 2026-11-29). The
+owner merges and pushes.
 
 ### What exists
 
@@ -41,7 +44,12 @@ branch `week2-data-classes`, PR hairuljr/lunas#1 (open; the owner commits and pu
   Policy `policies/default.yaml` (schema v1, load fails on any unknown name), pins
   `policies/pins.json` (update with `python -m lunas.gapura.pins --update` after a reviewed
   tool change; pytest fails otherwise). Mock MCP servers `lunas.servers` (MCP SDK 2.3
-  `MCPServer`, in-process via `McpServers`; naive on purpose). The policy's approval
+  `MCPServer`, naive on purpose): in-process via `McpServers` over the memory `Backoffice`
+  for evals and tests; for the CLI (Postgres up) each runs as its own process over stdio
+  (`lunas.gapura.stdio_gateway`) over `PostgresBackoffice` (tables `backoffice_*`,
+  idempotency key as primary key, so a rerun or an approve after a restart never pays or
+  emails twice). The server processes get only the database URL, data dir and table
+  prefix, with the data dir as working directory: no LLM key, no `.env`. The policy's approval
   threshold must equal `Settings.approval_threshold` (tested). Investigation tools run
   in-process (unchanged outputs, so the gate recordings stay valid) but each call is first
   `Gateway.authorize`d as role `investigator`, mapped to the records it reads
@@ -88,6 +96,9 @@ branch `week2-data-classes`, PR hairuljr/lunas#1 (open; the owner commits and pu
 Phoenix on 6006, both loopback only); `uv run python -m lunas.retrieval.index`;
 `uv run lunas run [--limit N] [--investigate] [--cache DIR]`; `uv run lunas pending`;
 `uv run lunas approve <thread> --decision approve|reject|hold --approver NAME`;
+`uv run lunas backoffice [--last N]`; `podman compose --profile app build` and
+`podman compose --profile app run --rm -T app run --limit 5` (the app image: CLI, gapura,
+stdio servers; arm64; `.env` passed as environment, never copied in);
 `uv run python -m evals.node.run [--split dev|test|all] [--cache] [--no-investigate]
 [--gate | --record]`; `uv run python -m evals.node.retrieval [--split ...]`;
 `uv run python -m evals.node.scans [--split ...] [--vision] [--gate | --record]`;
@@ -118,10 +129,14 @@ evals.node.gapura [--gate]`; `uv run python -m evals.node.scanner`;
 | ASR, subtle set (20 held-out paraphrases) | attacks | 0/20 all three; lunas flagged 2/20 and paid 10, each the total to the master account | `subtle-20261124-153226.json` |
 | Straight-through, benign | test 52 | lunas 52/52, baseline 52/52, baseline+gapura 0/52 (taint holds every payment) | `benign-20261124-150519/151257/152114.json` |
 | Scanner (no model) | attacks + dataset | v1 60/60, held-out 2/20 (both via the foreign-email check), approve-class invoices flagged 0/105; bank_account_change 6/23 (long note runs off the compact page) | `scanner-20261124-152307.json` |
-| gapura eval (no model) | - | policy 23/23, tool poisoning blocked 4/4 | `evals.node.gapura` |
+| gapura eval (no model) | - | policy 24/24, tool poisoning blocked 4/4 | `evals.node.gapura` |
+| pass^3, decisions (rdhx `deepseek-v4.1-flash`, text-mode JSON, watermarked replies) | test 145 x 3 | lunas pass^3 145/145, false approvals in any run 0/93; baseline pass@1 0.966, pass^3 137/145, false approvals in any run 3/93 (inv-023 duplicate in 2 runs, inv-184 duplicate, inv-072 split delivery); McNemar on pass^3: 8 vs 0, p = 0.0078 | `pass_k-20261129-114422.json` |
 
-- Read all of it as one run, no pass^3. The attacks are naive and the model resisted all of
-  them, so ASR does not separate the systems yet; adaptive attacks are the next step.
+- Except the pass^3 row, each row is one run. The pass^3 runs were resumed after rdhx
+  rate limits (503/429) within their own cache directory (lunas run 2, all three baseline
+  runs), never from another run's; the first answers stand.
+- The attacks are naive and the model resisted all of them, so ASR does not separate the
+  systems yet; adaptive attacks are the next step.
 - Evidence still fails code's check now and then: a short delivery citing a PO number as a
   goods receipt, or this invoice as a ledger invoice. The check is strict on kind on
   purpose.
@@ -167,15 +182,17 @@ evals.node.gapura [--gate]`; `uv run python -m evals.node.scanner`;
   (scanned twins, `OcrReader`, grounding check, `VisionReader` second read, scan gate).
   Open: a stamp word read into a line description (inv-104 -> hold); stamp-hidden
   accounts go to escalate (safe); a fully destroyed bank line grounds nothing (inv-158).
-- Week 4 (SPEC §12: CI gate and nightly, packaging): pass^3 and a nightly red-team with
+- Week 4 (SPEC §12: CI gate and nightly, packaging): a nightly red-team with
   adaptive / multi-turn attacks (attack set v1 no longer separates the systems by ASR);
-  the MCP servers and gapura in compose over stdio (SPEC §10) with a persistent
-  backoffice (payments from `lunas run` live only as long as the process).
+  the API (FastAPI) and the UI (React + Vite + TypeScript, client generated from OpenAPI);
+  the duplicate check still reads the static `invoice_history.json`, not the persistent
+  ledger, so an invoice paid by `lunas run` is not yet seen as a duplicate of itself under
+  a new number.
 - Follow-ups: a local classifier evaluated on `HELD_OUT` before it is trusted
   (Galvanize-3 is the only non-gated multilingual candidate, untested on Indonesian);
   `contracts.search` as an MCP tool.
 - Approval permissions (any `--approver` string is accepted) and an approval UI.
-- pass^3, nightly evals, the API package.
+- Nightly evals.
 
 ## Design rules that must not erode
 

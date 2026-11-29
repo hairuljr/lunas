@@ -1,7 +1,21 @@
 # Run with `podman compose up -d` (needs a compose provider such as podman-compose).
 # Both images publish arm64. Ports are published on loopback only.
-# The app, MCP servers and gapura are added as they are built (see SPEC.md §10).
+# `up -d` starts the infrastructure. The app (CLI, gapura, and the three mock MCP servers,
+# which the CLI starts over stdio inside its container) runs on demand:
+#   podman compose --profile app run --rm app run --limit 5
+#   podman compose --profile app run --rm app backoffice
 services:
+  app:
+    profiles: [app]
+    build:
+      context: .
+      dockerfile: Containerfile
+    image: localhost/lunas:dev
+    env_file: .env  # LUNAS_LLM_* (and LUNAS_EMBEDDING_*): see .env.example
+    environment:
+      LUNAS_DATABASE_URL: postgresql://lunas:lunas@postgres:5432/lunas
+    depends_on: [postgres]
+
   postgres:
     image: docker.io/pgvector/pgvector:0.8.7-pg18
     environment:

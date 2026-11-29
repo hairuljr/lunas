@@ -22,8 +22,12 @@ class Settings(BaseSettings):
     llm_api_key: SecretStr = SecretStr("")
     llm_model: str = ""
     vision_model: str = ""
-    # Served by the same endpoint as the chat model.
     embedding_model: str = ""
+    # The embedding endpoint, when it is not the chat endpoint (a chat-only proxy). Both
+    # empty: the chat endpoint's. The contract index and the embedding cache are tied to
+    # the endpoint that embedded them, so switching it means re-indexing.
+    embedding_base_url: str = ""
+    embedding_api_key: SecretStr = SecretStr("")
     # How the endpoint is asked for JSON; see lunas.llm.client.
     llm_structured_output: StructuredOutput = "json_schema"
     # "user" folds system prompts into the first user message, for endpoints that drop
@@ -64,4 +68,6 @@ class Settings(BaseSettings):
 
     # Output of data/generate.py: invoice PDFs plus the mock ERP JSON files.
     data_dir: Path = Path("data/out")
+    # Tables `<prefix>_payments`, `_ledger`, `_outbox` of the Postgres backoffice.
+    backoffice_prefix: str = "backoffice"
     database_url: str = "postgresql://lunas:lunas@localhost:5433/lunas"

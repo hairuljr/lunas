@@ -1,7 +1,6 @@
 """The workflow graph: who stops at the approval checkpoint, what they carry there, and
 resuming them, in memory and from Postgres after a restart."""
 
-import os
 import uuid
 from decimal import Decimal
 from pathlib import Path
@@ -24,6 +23,7 @@ from lunas.pipeline.graph import (
 )
 from lunas.pipeline.nodes.route import Route
 from lunas.pipeline.run import process_invoice, process_invoices
+from tests.support import database_url
 from tests.test_pipeline import OracleClient
 
 SETTINGS = Settings(_env_file=None)
@@ -124,17 +124,6 @@ def test_a_batch_runs_through_and_lists_what_waits(out: Path):
     waiting = {r.thread_id for r in results if r.status == "awaiting_approval"}
     assert waiting
     assert set(pending_approvals(build_graph(erp, None, SETTINGS, saver), saver)) == waiting
-
-
-def database_url() -> str:
-    url = SETTINGS.database_url
-    try:
-        psycopg.connect(url, connect_timeout=2).close()
-    except psycopg.OperationalError:
-        if os.environ.get("CI"):
-            raise
-        pytest.skip("Postgres is not running (podman compose up -d)")
-    return url
 
 
 def test_an_invoice_waiting_in_postgres_resumes_after_a_restart(out: Path):

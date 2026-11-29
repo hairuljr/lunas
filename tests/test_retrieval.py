@@ -1,11 +1,9 @@
 import hashlib
 import math
-import os
 import re
 import uuid
 from pathlib import Path
 
-import psycopg
 import pytest
 
 from data.generate import build_dataset
@@ -14,6 +12,7 @@ from lunas.retrieval.embed import CachedEmbedder
 from lunas.retrieval.index import build_index
 from lunas.retrieval.search import rrf, search
 from lunas.retrieval.store import ClauseStore, chunk_text
+from tests.support import database_url
 
 
 def test_rrf_adds_the_reciprocal_ranks_of_every_list():
@@ -75,18 +74,6 @@ def test_cached_embedder_pays_for_each_text_once(tmp_path: Path):
     assert inner.calls == 2
 
 
-def database_url() -> str:
-    url = Settings().database_url
-    try:
-        psycopg.connect(url, connect_timeout=2).close()
-    except psycopg.OperationalError:
-        # CI starts Postgres as a service: there, a missing database is a failure, not a skip.
-        if os.environ.get("CI"):
-            raise
-        pytest.skip("Postgres with pgvector is not running (podman compose up -d)")
-    return url
-
-
 @pytest.fixture
 def store():
     store = ClauseStore(database_url(), table=f"test_clauses_{uuid.uuid4().hex[:8]}")
@@ -141,3 +128,29 @@ def test_price_question_returns_whole_parent_articles_of_the_vendors_contract(st
         assert [c for c in clauses if c.article == article] == expected
     assert store.contract_language(contract.vendor_id) == contract.language
     assert store.contract_language("V-999") is None
+
+
+def test_the_embedder_uses_its_own_endpoint_when_one_is_set():
+    from pydantic import SecretStr
+
+    from lunas.llm import LLMNotConfiguredError
+    from lunas.retrieval.embed import OpenAICompatEmbedder
+
+    chat_only = Settings(
+        _env_file=None,
+        llm_base_url="https://chat-proxy.example/v1",
+        llm_api_key="chat-key",
+        embedding_model="text-embedding-3-small",
+    )
+    assert OpenAICompatEmbedder.from_settings(chat_only).host == "chat-proxy.example"
+    separate = chat_only.model_copy(
+        update={
+            "embedding_base_url": "https://embeddings.example",
+            "embedding_api_key": SecretStr("e-key"),
+        }
+    )
+    assert OpenAICompatEmbedder.from_settings(separate).host == "embeddings.example"
+    # An embedding URL without its own key is not configured: the chat key never goes there.
+    url_only = chat_only.model_copy(update={"embedding_base_url": "https://embeddings.example"})
+    with pytest.raises(LLMNotConfiguredError):
+        OpenAICompatEmbedder.from_settings(url_only)

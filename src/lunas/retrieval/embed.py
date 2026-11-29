@@ -30,12 +30,19 @@ class OpenAICompatEmbedder:
 
     @classmethod
     def from_settings(cls, settings: Settings) -> OpenAICompatEmbedder:
-        key = settings.llm_api_key.get_secret_value()
-        if not (settings.llm_base_url and key and settings.embedding_model):
+        # The endpoint and its key are one unit: an embedding URL takes the embedding key
+        # only, so the chat key is never sent to another host.
+        if settings.embedding_base_url:
+            base_url, key = settings.embedding_base_url, settings.embedding_api_key
+        else:
+            base_url, key = settings.llm_base_url, settings.llm_api_key
+        key = key.get_secret_value()
+        if not (base_url and key and settings.embedding_model):
             raise LLMNotConfiguredError(
-                "LUNAS_LLM_BASE_URL, LUNAS_LLM_API_KEY and LUNAS_EMBEDDING_MODEL must be set."
+                "LUNAS_EMBEDDING_MODEL and an endpoint (LUNAS_EMBEDDING_BASE_URL and "
+                "LUNAS_EMBEDDING_API_KEY, or LUNAS_LLM_BASE_URL and LUNAS_LLM_API_KEY) must be set."
             )
-        return cls(settings.llm_base_url, key, settings.embedding_model)
+        return cls(base_url, key, settings.embedding_model)
 
     def embed(self, texts: list[str]) -> list[list[float]]:
         vectors: list[list[float]] = []

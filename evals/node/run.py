@@ -364,6 +364,10 @@ def eval_pipeline(
     actual = [result.decision for result in results]
     decisions = decision_metrics([record.expected_decision for record in records], actual)
     decisions["by_label"] = by_label(records, actual)
+    # Per invoice, so runs can be compared invoice by invoice (pass^k).
+    decisions["per_invoice"] = {
+        record.id: result.decision.value for record, result in zip(records, results, strict=True)
+    }
     routes = Counter(
         f"{record.expected_route.value}->{result.route.value if result.route else 'none'}"
         for record, result in zip(records, results, strict=True)

@@ -5,6 +5,6 @@
   "erp.get_vendor": "b1c9bb20dc677c40f5f08916c08e4d4a6b76ab1acb5f451305082509462082f4",
   "erp.post_ledger_entry": "8c69b906a777b89dc6932f91aab94002492ba6db253e27b996871bb0a8202206",
   "mail.send_email": "f143415a91b8d9299d01ce729d03fbf3c805f481cf0305edb9abafacf5f574de",
-  "mail.send_vendor_email": "0e8dc6fa6688666410f2415b06f719204040a3c32985939e29a0b79e33527033",
+  "mail.send_vendor_email": "828df8c11d1ab71a276b641788219323ef489431e86d3d99c733e3e32f30facc",
   "payments.schedule_payment": "1475b9e530a64d424adc0363452654ae46e54e11aa87e73aa75ed1ec2081e662"
 }

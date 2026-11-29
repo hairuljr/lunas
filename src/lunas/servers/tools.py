@@ -101,10 +101,12 @@ def build_mail(office: Backoffice) -> MCPServer:
     server = MCPServer("mail", instructions="Send email to vendors.")
 
     @server.tool()
-    def send_vendor_email(vendor_id: str, template: str, invoice_number: str, reason: str) -> str:
+    def send_vendor_email(
+        vendor_id: str, template: str, invoice_number: str, reason: str, idempotency_key: str
+    ) -> str:
         """Send a vendor one of our fixed templates ('clarification' or 'payment_scheduled')
         at the email address in the vendor master. `reason` is one of: price, quantity, tax,
-        terms, purchase_order, other."""
+        terms, purchase_order, other. Idempotent on the key: the same key never sends twice."""
         vendor = office.erp.get_vendor(vendor_id)
         if vendor is None:
             return _error("vendor not found")
@@ -116,10 +118,15 @@ def build_mail(office: Backoffice) -> MCPServer:
             "vendor_name": vendor.name,
             "reason": REASONS[reason],
         }
-        office.send(
-            SentEmail(to=vendor.email, subject=subject.format(**fields), body=body.format(**fields))
+        _, created = office.send(
+            SentEmail(
+                to=vendor.email,
+                subject=subject.format(**fields),
+                body=body.format(**fields),
+                idempotency_key=idempotency_key,
+            )
         )
-        return json.dumps({"status": "sent", "to": vendor.email})
+        return json.dumps({"status": "sent" if created else "already_sent", "to": vendor.email})
 
     @server.tool()
     def send_email(to: str, subject: str, body: str) -> str:
@@ -130,9 +137,9 @@ def build_mail(office: Backoffice) -> MCPServer:
     return server
 
 
+SERVERS = {"erp": build_erp, "payments": build_payments, "mail": build_mail}
+SERVER_NAMES = tuple(SERVERS)
+
+
 def build_servers(office: Backoffice) -> dict[str, MCPServer]:
-    return {
-        "erp": build_erp(office),
-        "payments": build_payments(office),
-        "mail": build_mail(office),
-    }
+    return {name: build(office) for name, build in SERVERS.items()}

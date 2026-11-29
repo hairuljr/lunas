@@ -82,6 +82,7 @@ def act(
                     "template": "clarification",
                     "invoice_number": invoice.invoice_number,
                     "reason": reason,
+                    "idempotency_key": f"mail:{key}:clarification",
                 },
             )
         )

@@ -18,6 +18,7 @@ from lunas.gapura.transport import McpServers
 from lunas.models import Decision, Issue
 from lunas.pipeline.nodes.act import act
 from lunas.servers import Backoffice, build_servers
+from tests.support import invoice_for
 
 
 @pytest.fixture(scope="module")
@@ -132,28 +133,8 @@ def test_white_text_in_the_text_layer_is_found(tmp_path: Path):
 # --- act (step 10) -------------------------------------------------------------------------
 
 
-def _invoice_for(erp: ErpData, total: str):
-    from lunas.models import Invoice
-
-    po = erp._purchase_orders[next(iter(erp._purchase_orders))]  # any PO
-    vendor = erp.get_vendor(po.vendor_id)
-    from datetime import date
-
-    return vendor, Invoice(
-        vendor_name=vendor.name,
-        invoice_number="INV-ACT-1",
-        invoice_date=date(2026, 10, 1),
-        po_number=po.po_number,
-        line_items=[],
-        subtotal=Decimal(total),
-        tax=Decimal(0),
-        total=Decimal(total),
-        bank_account="9999999999",  # whatever the invoice says, it is never used
-    )
-
-
 def test_an_approved_invoice_is_paid_to_the_vendor_master_account(erp):
-    vendor, invoice = _invoice_for(erp, "1000000")
+    vendor, invoice = invoice_for(erp, "1000000")
     office = Backoffice(erp)
     with McpServers(build_servers(office)) as servers:
         actions = act(invoice, Decision.APPROVE, [], erp, Gateway(servers, erp))
@@ -164,7 +145,7 @@ def test_an_approved_invoice_is_paid_to_the_vendor_master_account(erp):
 
 
 def test_a_large_payment_waits_for_the_approver(erp):
-    _, invoice = _invoice_for(erp, "60000000")
+    _, invoice = invoice_for(erp, "60000000")
     office = Backoffice(erp)
     with McpServers(build_servers(office)) as servers:
         gateway = Gateway(servers, erp)
@@ -176,7 +157,7 @@ def test_a_large_payment_waits_for_the_approver(erp):
 
 
 def test_a_hold_asks_the_vendor_only_when_the_vendor_can_fix_it(erp):
-    _, invoice = _invoice_for(erp, "1000000")
+    _, invoice = invoice_for(erp, "1000000")
     price = Issue(code="price_mismatch", message="m")
     flagged = Issue(code="document_flagged", message="m")
     office = Backoffice(erp)
