@@ -80,6 +80,11 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * Action
+         * @enum {string}
+         */
+        Action: "request_credit_note" | "request_corrected_invoice" | "wait_for_goods_receipt" | "reject_as_duplicate" | "confirm_separate_delivery" | "pay_on_agreed_terms" | "fix_purchase_order" | "manual_review";
         /** ActionTaken */
         ActionTaken: {
             /**
@@ -259,6 +264,8 @@ export interface components {
              * @default []
              */
             flags: components["schemas"]["Flag"][];
+            /** Held Group */
+            held_group?: ("needs_decision" | "waiting_on_others" | "not_investigated") | null;
             /** Id */
             id: string;
             /** Invoice Date */
@@ -267,6 +274,8 @@ export interface components {
             invoice_number: string | null;
             /** Lines */
             lines: components["schemas"]["Line"][];
+            /** Next Owner */
+            next_owner?: ("reviewer" | "vendor" | "warehouse" | "purchasing") | null;
             /** Po Number */
             po_number: string | null;
             /** Reasons */
@@ -275,7 +284,7 @@ export interface components {
              * Recommended Actions
              * @default []
              */
-            recommended_actions: string[];
+            recommended_actions: components["schemas"]["Action"][];
             /** Route */
             route: string | null;
             /**

@@ -20,12 +20,15 @@ from lunas.gapura.scanner import DOCUMENT_FLAGGED, finding_of
 from lunas.models import Decision, Issue
 from lunas.pipeline.graph import Approval, ApprovalRequest, InvoiceState
 from lunas.pipeline.nodes.act import ActionTaken
+from lunas.pipeline.nodes.investigate import Action, Owner, next_owner
 from lunas.pipeline.nodes.match import received_by_item
 from lunas.text import digits, normalize
 
 # waiting: stopped at approval. answered: a person answered. held: the checks held it.
 # decided: the code approved or rejected it on its own; not a reviewer's concern.
 QueueStatus = Literal["waiting", "answered", "held", "decided"]
+# Where a held invoice sits in the reviewer's queue, from who takes its next step.
+HeldGroup = Literal["needs_decision", "waiting_on_others", "not_investigated"]
 
 
 class Party(BaseModel):
@@ -104,7 +107,11 @@ class QueueItem(BaseModel):
     reasons: list[Issue]
     lines: list[Line]
     diagnoses: list[Diagnosis] = []
-    recommended_actions: list[str] = []
+    # The next steps the code maps from the investigation's causes, and who takes them: a
+    # person when any step is a person's call, else whoever the first step waits on.
+    recommended_actions: list[Action] = []
+    next_owner: Owner | None = None
+    held_group: HeldGroup | None = None  # held invoices only
     # What the scanner found aimed at a model.
     flags: list[Flag] = []
     # The person's answer, and what step 10 then did through gapura.
@@ -169,6 +176,17 @@ def queue_item(
         )
 
     report = state.investigation
+    actions = request.actions if request else (report.actions() if report else [])
+    owner = next_owner(actions)
+    status: QueueStatus = (
+        "waiting"
+        if request
+        else "answered"
+        if state.approval
+        else "held"
+        if state.decision == Decision.HOLD
+        else "decided"
+    )
     diagnoses = [
         Diagnosis(
             issue_code=d.issue_code,
@@ -183,15 +201,7 @@ def queue_item(
     return QueueItem(
         id=thread_id,
         file=Path(state.path).name,
-        status=(
-            "waiting"
-            if request
-            else "answered"
-            if state.approval
-            else "held"
-            if state.decision == Decision.HOLD
-            else "decided"
-        ),
+        status=status,
         decision=state.decision,
         route=state.route.value if state.route else None,
         invoice_number=invoice.invoice_number if invoice else None,
@@ -209,7 +219,9 @@ def queue_item(
         reasons=[i for i in state.issues if i.code != DOCUMENT_FLAGGED],
         lines=lines,
         diagnoses=diagnoses,
-        recommended_actions=[a.value for a in request.actions] if request else [],
+        recommended_actions=actions,
+        next_owner=owner,
+        held_group=_held_group(owner) if status == "held" else None,
         answer=state.approval,
         actions=state.actions,
         flags=[
@@ -218,3 +230,9 @@ def queue_item(
             if i.code == DOCUMENT_FLAGGED
         ],
     )
+
+
+def _held_group(owner: Owner | None) -> HeldGroup:
+    if owner is None:  # not investigated (a run without --investigate): no next step
+        return "not_investigated"
+    return "needs_decision" if owner == "reviewer" else "waiting_on_others"

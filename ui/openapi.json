@@ -1,6 +1,20 @@
 {
   "components": {
     "schemas": {
+      "Action": {
+        "enum": [
+          "request_credit_note",
+          "request_corrected_invoice",
+          "wait_for_goods_receipt",
+          "reject_as_duplicate",
+          "confirm_separate_delivery",
+          "pay_on_agreed_terms",
+          "fix_purchase_order",
+          "manual_review"
+        ],
+        "title": "Action",
+        "type": "string"
+      },
       "ActionTaken": {
         "properties": {
           "reasons": {
@@ -509,6 +523,22 @@
             "title": "Flags",
             "type": "array"
           },
+          "held_group": {
+            "anyOf": [
+              {
+                "enum": [
+                  "needs_decision",
+                  "waiting_on_others",
+                  "not_investigated"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Held Group"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -543,6 +573,23 @@
             "title": "Lines",
             "type": "array"
           },
+          "next_owner": {
+            "anyOf": [
+              {
+                "enum": [
+                  "reviewer",
+                  "vendor",
+                  "warehouse",
+                  "purchasing"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Owner"
+          },
           "po_number": {
             "anyOf": [
               {
@@ -564,7 +611,7 @@
           "recommended_actions": {
             "default": [],
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/Action"
             },
             "title": "Recommended Actions",
             "type": "array"

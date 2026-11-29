@@ -14,8 +14,10 @@ decision log in SPEC.md holds the reasons, git holds the history.
 
 Last updated 2026-11-29. Weeks 1-3 are merged into `main` (hairuljr/lunas#1). Week 4 is
 in progress on branch `week4-packaging`: pass^3, the Postgres backoffice with the mock
-servers over stdio and the app image are committed (7f0cb39); the review API and UI are
-not yet. Plan: `docs/week4_packaging_roadmap.md`. The owner merges and pushes.
+servers over stdio, the app image, the review API and the approval queue UI are committed.
+Held invoices show the code's next step and who takes it; resolving one from the UI (an
+override path for separate deliveries, shorter terms and resubmissions) is not built.
+Plan: `docs/week4_packaging_roadmap.md`. The owner merges and pushes.
 
 ### What exists
 

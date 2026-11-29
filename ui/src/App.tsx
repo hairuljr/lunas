@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useAnswer, useQueue } from "./api/client";
 import { Detail } from "./Detail";
-import { amount, headline, isTyping } from "./format";
+import { amount, HELD_GROUP, headline, isTyping } from "./format";
 import type { Answer, QueueItem } from "./types";
 
 // "decided" (the code approved or rejected on its own) never reaches the queue.
@@ -36,13 +36,16 @@ export default function App() {
   );
   const shown = useMemo(() => {
     const words = query.trim().toLowerCase();
-    return items.filter(
+    const matching = items.filter(
       (i) =>
         i.status === view &&
         [i.vendor.name, i.invoice_number, i.po_number, i.vendor.vendor_id].some((field) =>
           field?.toLowerCase().includes(words),
         ),
     );
+    // Held: the ones that need the reviewer first, in the order the list draws them.
+    const rank = (i: QueueItem) => (i.held_group ? HELD_GROUP[i.held_group].rank : 0);
+    return view === "held" ? [...matching].sort((a, b) => rank(a) - rank(b)) : matching;
   }, [items, view, query]);
   // The selection survives an answer (the invoice leaves "waiting" but stays on screen);
   // switching tabs clears it.
@@ -160,11 +163,18 @@ export default function App() {
           </div>
 
           <ul ref={list} className="min-h-0 flex-1 overflow-y-auto">
-            {shown.map((item) => {
+            {shown.map((item, index) => {
               const done = item.answer?.decision;
               const active = item.id === current?.id;
+              const group = item.held_group;
+              const startsGroup = !!group && (index === 0 || shown[index - 1].held_group !== group);
               return (
                 <li key={item.id} data-id={item.id}>
+                  {startsGroup && (
+                    <p className="sticky top-0 z-10 border-b border-rule bg-raised px-3 py-1.5 text-meta font-semibold text-ink-2">
+                      {HELD_GROUP[group!].title}
+                    </p>
+                  )}
                   <button
                     type="button"
                     onClick={() => select(item.id)}

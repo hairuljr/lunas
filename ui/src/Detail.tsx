@@ -1,13 +1,30 @@
 import { useEffect, useRef, useState } from "react";
 
 import { Finding } from "./Finding";
-import { account, amount, CAUSE, date, EVIDENCE_KIND, FLAG, isTyping, money, quantity, REASON } from "./format";
+import {
+  account,
+  amount,
+  CAUSE,
+  date,
+  EVIDENCE_KIND,
+  FLAG,
+  isTyping,
+  money,
+  NEXT_STEP,
+  OWNER,
+  quantity,
+  REASON,
+} from "./format";
 import type { Answer, QueueItem } from "./types";
 
 const TOOL: Record<string, string> = {
   "erp.post_ledger_entry": "Ledger entry",
   "payments.schedule_payment": "Payment",
   "mail.send_vendor_email": "Email to the vendor",
+};
+const DONE: Record<string, string> = {
+  "erp.post_ledger_entry": "recorded as held in the ledger",
+  "mail.send_vendor_email": "the vendor was emailed to correct the invoice",
 };
 const OUTCOME: Record<string, string> = {
   executed: "done",
@@ -70,6 +87,24 @@ export function Detail({
               <p className="num text-figure font-semibold">{amount(item.total)}</p>
             </div>
           </header>
+
+          {item.status === "held" && item.recommended_actions.length > 0 && (
+            <section className="mt-7 rounded-md border border-rule bg-surface px-4 py-3" aria-labelledby="next">
+              <h2 id="next" className="text-section font-semibold">
+                Next step{item.next_owner ? `, for ${OWNER[item.next_owner]}` : ""}
+              </h2>
+              <ul className="mt-1 space-y-0.5 text-body">
+                {item.recommended_actions.map((action) => (
+                  <li key={action}>{NEXT_STEP[action]}</li>
+                ))}
+              </ul>
+              <p className="mt-2 text-meta text-ink-3">
+                {item.next_owner === "reviewer"
+                  ? "Resolving a held invoice from this screen is not built yet: use the ERP."
+                  : "Nothing to do here until then. The invoice stays unpaid."}
+              </p>
+            </section>
+          )}
 
           <section className="mt-7" aria-labelledby="why">
             <h2 id="why" className="text-section font-semibold">
@@ -287,11 +322,11 @@ function ActionBar({
   }, [waiting, pending, onAnswer]);
 
   if (item.status === "held") {
-    const done = item.actions.filter((a) => a.status === "executed").map((a) => TOOL[a.tool] ?? a.tool);
+    const done = item.actions.filter((a) => a.status === "executed").map((a) => DONE[a.tool] ?? a.tool);
     return (
       <div className={`${bar} text-body text-ink-2`}>
-        Held by the checks. No approval is needed from you.
-        {done.length > 0 && <span className="text-ink-3"> Done through gapura: {done.join(", ").toLowerCase()}.</span>}
+        Held by the checks, unpaid.
+        {done.length > 0 && <span className="text-ink-3"> Already done through gapura: {done.join("; ")}.</span>}
       </div>
     );
   }

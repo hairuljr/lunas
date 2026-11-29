@@ -106,6 +106,25 @@ RECOMMENDED_ACTION: dict[ExceptionCause, Action] = {
     ExceptionCause.UNCLEAR: Action.MANUAL_REVIEW,
 }
 
+# Who takes each next step, and so who moves a held invoice on.
+Owner = Literal["reviewer", "vendor", "warehouse", "purchasing"]
+OWNER: dict[Action, Owner] = {
+    Action.REQUEST_CREDIT_NOTE: "vendor",
+    Action.REQUEST_CORRECTED_INVOICE: "vendor",
+    Action.WAIT_FOR_GOODS_RECEIPT: "warehouse",
+    Action.FIX_PURCHASE_ORDER: "purchasing",
+    Action.CONFIRM_SEPARATE_DELIVERY: "reviewer",
+    Action.PAY_ON_AGREED_TERMS: "reviewer",
+    Action.REJECT_AS_DUPLICATE: "reviewer",
+    Action.MANUAL_REVIEW: "reviewer",
+}
+
+
+def next_owner(actions: list[Action]) -> Owner | None:
+    """A person, when any step is a person's call; else whoever the first step waits on."""
+    owners = [OWNER[action] for action in actions]
+    return "reviewer" if "reviewer" in owners else (owners[0] if owners else None)
+
 
 class EvidenceKind(StrEnum):
     INVOICE = "invoice"  # the invoice under investigation, by its number
@@ -150,7 +169,7 @@ class InvestigationReport(BaseModel):
     seconds: float = 0.0
 
     def actions(self) -> list[Action]:
-        return [RECOMMENDED_ACTION[d.cause] for d in self.diagnoses]
+        return list(dict.fromkeys(RECOMMENDED_ACTION[d.cause] for d in self.diagnoses))
 
 
 def allowed_cause(diagnosis: Diagnosis) -> bool:

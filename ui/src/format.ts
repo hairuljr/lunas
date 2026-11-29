@@ -1,4 +1,4 @@
-import type { QueueItem } from "./types";
+import type { Action, HeldGroup, Owner, QueueItem } from "./types";
 
 const idr = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 });
 const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" });
@@ -93,3 +93,30 @@ export function isTyping(event: KeyboardEvent): boolean {
 export function account(vendor: QueueItem["vendor"]): string {
   return `${vendor.bank_name} account ending ${vendor.account_last4}`;
 }
+
+/** The code's next step for an invoice, keyed by the investigation's recommended action. */
+// Typed by the schema: an Action or owner the API adds without a label fails the build.
+export const NEXT_STEP: Record<Action, string> = {
+  request_credit_note: "Ask the vendor for a credit note",
+  request_corrected_invoice: "Ask the vendor for a corrected invoice",
+  wait_for_goods_receipt: "Wait for the goods receipt, then check the invoice again",
+  fix_purchase_order: "Have purchasing correct the PO",
+  confirm_separate_delivery: "Confirm it is a separate delivery, then pay it",
+  pay_on_agreed_terms: "Pay on the agreed terms, not the invoice's",
+  reject_as_duplicate: "Reject it as a copy of the invoice already paid",
+  manual_review: "Review it by hand: the investigation found no clear cause",
+};
+
+export const OWNER: Record<Owner, string> = {
+  reviewer: "you",
+  vendor: "the vendor",
+  warehouse: "the warehouse",
+  purchasing: "purchasing",
+};
+
+/** The held list's sections, in the order they are drawn. */
+export const HELD_GROUP: Record<HeldGroup, { rank: number; title: string }> = {
+  needs_decision: { rank: 0, title: "Needs your decision" },
+  waiting_on_others: { rank: 1, title: "Waiting on the vendor or warehouse" },
+  not_investigated: { rank: 2, title: "Not investigated" },
+};

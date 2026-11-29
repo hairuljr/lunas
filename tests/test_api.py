@@ -86,3 +86,40 @@ def test_bad_requests_are_refused(api):
         f"/api/answers/{item['id']}", json={"decision": "escalate", "approver": "a"}
     )
     assert escalate.status_code == 422
+
+
+def test_a_held_invoice_says_who_moves_it_on(api):
+    from lunas.api.queue import queue_item
+    from lunas.pipeline.graph import InvoiceState
+    from lunas.pipeline.nodes.investigate import Diagnosis, ExceptionCause, InvestigationReport
+
+    _, _, erp = api
+    OVERCHARGE, SEPARATE = ExceptionCause.OVERCHARGE, ExceptionCause.SEPARATE_DELIVERY
+
+    def held(*causes: ExceptionCause | None):
+        report = InvestigationReport(
+            diagnoses=[
+                Diagnosis(issue_code="possible_duplicate", cause=c, evidence=[], explanation="")
+                for c in causes
+                if c
+            ],
+            turns=1,
+            finished=True,
+        )
+        state = InvoiceState(path="x.pdf", decision="hold", investigation=report)
+        return queue_item("t/x.pdf", state, None, erp)
+
+    vendor = held(ExceptionCause.OVERCHARGE)
+    assert (vendor.status, vendor.next_owner) == ("held", "vendor")
+    assert [a.value for a in vendor.recommended_actions] == ["request_credit_note"]
+    # Any step that is a person's call puts the invoice with the reviewer.
+    assert (
+        held(ExceptionCause.SHORT_DELIVERY, ExceptionCause.SEPARATE_DELIVERY).next_owner
+        == "reviewer"
+    )
+    assert held().next_owner is None
+    assert [held(c).held_group for c in (OVERCHARGE, SEPARATE, None)] == [
+        "waiting_on_others",
+        "needs_decision",
+        "not_investigated",
+    ]
