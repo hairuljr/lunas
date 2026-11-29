@@ -13,10 +13,9 @@ Update this section at the end of each working session. Keep it current, not a d
 decision log in SPEC.md holds the reasons, git holds the history.
 
 Last updated 2026-11-29. Weeks 1-3 are merged into `main` (hairuljr/lunas#1). Week 4 is
-in progress on branch `week4-packaging` (uncommitted): pass^3 on the free rdhx proxy, the
-Postgres backoffice with the mock servers over stdio, the app image. Plan:
-`docs/week4_packaging_roadmap.md`; UI stack decided (SPEC decision log 2026-11-29). The
-owner merges and pushes.
+in progress on branch `week4-packaging`: pass^3, the Postgres backoffice with the mock
+servers over stdio and the app image are committed (7f0cb39); the review API and UI are
+not yet. Plan: `docs/week4_packaging_roadmap.md`. The owner merges and pushes.
 
 ### What exists
 
@@ -54,6 +53,17 @@ owner merges and pushes.
   in-process (unchanged outputs, so the gate recordings stay valid) but each call is first
   `Gateway.authorize`d as role `investigator`, mapped to the records it reads
   (`GAPURA_TOOLS`); `contracts.search` is in the policy, authorized, not pinned.
+- Review API (`lunas.api.app`, FastAPI, `lunas serve`): `GET /api/queue` (waiting,
+  answered, held), `GET /api/queue/{thread}`, `POST /api/answers/{thread}` (resumes the
+  graph exactly as `lunas approve`, acting through gapura and the stdio servers; 409 when
+  not waiting). Response shape `lunas.api.queue.QueueItem` marks where each value comes
+  from (vendor master and PO, or `from_document`) and keeps model-written text apart.
+  No authentication yet: the approver is whoever the request names.
+- Review UI (`ui/`, React 19 + Vite 8 + TypeScript 7 + Tailwind 4, TanStack Query): the
+  approval queue (split pane, J/K, A/H/R, confirm before money moves). Its client types are
+  generated from the API's OpenAPI schema (`npm run api:schema`, generator pinned apart on
+  TypeScript 5 because it does not support 7); the PR gate fails if they are stale.
+  Design rules in `.ux-profile.md`.
 - Checkpoints: Postgres for the CLI (`lunas run`, `lunas pending`, `lunas approve`),
   memory for evals, tests and the gate, which record where invoices stop and never wait.
 - Retrieval (`lunas.retrieval`): Postgres `contract_clauses`, full-text (contract-language
@@ -72,7 +82,7 @@ owner merges and pushes.
   from payments and emails; `--subtle`, `--benign`), `evals/node/gapura.py` (policy table +
   tool poisoning), `evals/node/scanner.py` (recall, false flags, held-out paraphrases).
   Attack set `data/generate_attacks.py`: 60 (5 goals x 6 channels x 2 languages) + 20
-  subtle (`HELD_OUT`: never use them to tune the scanner). 276 tests.
+  subtle (`HELD_OUT`: never use them to tune the scanner). 288 tests.
 - PR gate (`pr-gate.yml`): ruff, pytest (with a pgvector service; store and graph tests
   fail instead of skipping under `CI`), then `evals.node.run --gate`, which replays
   `evals/recordings/` (dev split, 353 replies + recorded retrievals) with no model and no
@@ -86,8 +96,9 @@ owner merges and pushes.
   fields 0.993. Blind to OCR and scan-generator changes (`evals.node.transcription`
   measures those); refresh with `evals.node.scans --record` (Postgres up; reads through
   `evals/cache/scans`, so only uncached calls go live).
-  Third step, `evals.node.gapura --gate`: 23 policy cases and 4 tool-poisoning cases, all
-  must be right. Code only.
+  Third step, `evals.node.gapura --gate`: 24 policy cases and 4 tool-poisoning cases, all
+  must be right. Code only. Fourth: the UI's generated client must match the API's
+  OpenAPI schema, and the UI must typecheck and build.
 
 ### Commands
 
@@ -96,7 +107,11 @@ owner merges and pushes.
 Phoenix on 6006, both loopback only); `uv run python -m lunas.retrieval.index`;
 `uv run lunas run [--limit N] [--investigate] [--cache DIR]`; `uv run lunas pending`;
 `uv run lunas approve <thread> --decision approve|reject|hold --approver NAME`;
-`uv run lunas backoffice [--last N]`; `podman compose --profile app build` and
+`uv run lunas backoffice [--last N]`; `uv run lunas run --split test --cache
+evals/cache/pass_k/rdhx/lunas/run1 --replay-only --investigate` (a demo queue from a
+recorded run: no model is called); `uv run lunas serve` (API on 127.0.0.1:8000, docs at
+/docs; serves `ui/dist` when built); `npm --prefix ui ci`, `npm --prefix ui run dev`
+(5173, proxies /api), `npm --prefix ui run api:schema` after any API change; `podman compose --profile app build` and
 `podman compose --profile app run --rm -T app run --limit 5` (the app image: CLI, gapura,
 stdio servers; arm64; `.env` passed as environment, never copied in);
 `uv run python -m evals.node.run [--split dev|test|all] [--cache] [--no-investigate]
@@ -191,7 +206,9 @@ evals.node.gapura [--gate]`; `uv run python -m evals.node.scanner`;
 - Follow-ups: a local classifier evaluated on `HELD_OUT` before it is trusted
   (Galvanize-3 is the only non-gated multilingual candidate, untested on Indonesian);
   `contracts.search` as an MCP tool.
-- Approval permissions (any `--approver` string is accepted) and an approval UI.
+- Authentication and approval permissions: any approver name is accepted, in the CLI and
+  the API. The UI is not in the app image yet, and the attack playground screen is not
+  built.
 - Nightly evals.
 
 ## Design rules that must not erode

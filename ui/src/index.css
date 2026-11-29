@@ -1,0 +1,116 @@
+@import "tailwindcss";
+@import "@fontsource-variable/ibm-plex-sans";
+
+/* Theme follows the system unless the page sets data-theme. */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+/* Each colour once, as light-dark(light, dark). The theme follows the system unless the
+   page sets data-theme, which pins color-scheme and with it every colour. */
+:root {
+  color-scheme: light dark;
+  /* Paper and ink: a ledger, read for hours. Cool, not cream. */
+  --paper: light-dark(#f5f6f4, #0f1317);
+  --surface: light-dark(#ffffff, #151a1f);
+  --raised: light-dark(#edf0ee, #1d242b);
+  --rule: light-dark(#dfe3e0, #262e36);
+  --rule-strong: light-dark(#c5ccc7, #36424c);
+  --ink: light-dark(#17202a, #e3e7ea);
+  --ink-2: light-dark(#4a5562, #a8b2bb);
+  --ink-3: light-dark(#6f7a86, #828d97);
+  /* One accent: teal bank ink, for selection, focus and the primary action. */
+  --accent: light-dark(#1d5d72, #7bbfd2);
+  --accent-ink: light-dark(#ffffff, #0a1a20);
+  --accent-soft: light-dark(#e3eef1, #19303a);
+  /* Decisions. */
+  --approve: light-dark(#2b7a4b, #6cc291);
+  --hold: light-dark(#96620a, #e2a849);
+  --reject: light-dark(#ad3a31, #f08a80);
+  --escalate: light-dark(#6d3f8e, #c49de2);
+  /* The auditor's red pen: where the invoice disagrees with our records. */
+  --diff-bg: light-dark(#fbe8e5, #3b1f1c);
+  --diff-ink: light-dark(#98302a, #f6b2aa);
+  --ok-ink: light-dark(#2b7a4b, #6cc291);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+@theme inline {
+  --font-sans: "IBM Plex Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  --color-paper: var(--paper);
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-rule: var(--rule);
+  --color-rule-strong: var(--rule-strong);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-approve: var(--approve);
+  --color-hold: var(--hold);
+  --color-reject: var(--reject);
+  --color-escalate: var(--escalate);
+  --color-diff-bg: var(--diff-bg);
+  --color-diff-ink: var(--diff-ink);
+  --color-ok-ink: var(--ok-ink);
+  /* Type scale for a dense tool: 12 meta, 14 body and tables, 16 section, 20 title. */
+  --text-meta: 0.75rem;
+  --text-meta--line-height: 1rem;
+  --text-table: 0.875rem;
+  --text-table--line-height: 1.375rem;
+  --text-body: 0.875rem;
+  --text-body--line-height: 1.375rem;
+  --text-section: 1rem;
+  --text-section--line-height: 1.25rem;
+  --text-title: 1.25rem;
+  --text-title--line-height: 1.5rem;
+  --text-figure: 2.25rem;
+  --text-figure--line-height: 2.5rem;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 0.875rem;
+  line-height: 1.375rem;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Amounts and account digits line up column by column. */
+.num {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Touch widths: every control at least 44px tall. */
+@media (max-width: 767px) {
+  button {
+    min-height: 2.75rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition-duration: 0s !important;
+    animation-duration: 0s !important;
+  }
+}

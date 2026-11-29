@@ -45,3 +45,15 @@ jobs:
       # the bank-account invariant included, and every poisoned tool must be quarantined.
       # Code only; the pins themselves are checked by pytest (tests/test_gapura.py).
       - run: uv run python -m evals.node.gapura --gate
+      # The UI (ui/): its API client is generated from the API's OpenAPI schema, so a
+      # backend change that the UI does not follow fails here. Regenerating must change
+      # nothing, and the UI must typecheck and build against the result.
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version-file: ui/.nvmrc
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: npm ci --prefix ui
+      - run: npm run --prefix ui api:schema
+      - run: git diff --exit-code ui/openapi.json ui/src/api/schema.ts
+      - run: npm run --prefix ui build

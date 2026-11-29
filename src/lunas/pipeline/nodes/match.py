@@ -8,6 +8,16 @@ from lunas.models import Invoice, Issue, Vendor
 from lunas.text import digits, normalize
 
 
+def received_by_item(erp: ErpData, po_number: str) -> dict[str, Decimal]:
+    """Quantities received against a PO, summed per item over every goods receipt."""
+    received: dict[str, Decimal] = {}
+    for receipt in erp.get_goods_receipts(po_number):
+        for line in receipt.lines:
+            key = normalize(line.description)
+            received[key] = received.get(key, Decimal(0)) + line.quantity
+    return received
+
+
 def match_invoice(
     invoice: Invoice, erp: ErpData, tolerance: Decimal = Decimal("0.01")
 ) -> list[Issue]:
@@ -59,11 +69,7 @@ def match_invoice(
         ordered[key] = ordered.get(key, Decimal(0)) + line.quantity
         prices.setdefault(key, set()).add(line.unit_price)
         names.setdefault(key, line.description)
-    received: dict[str, Decimal] = {}
-    for receipt in erp.get_goods_receipts(po.po_number):
-        for line in receipt.lines:
-            key = normalize(line.description)
-            received[key] = received.get(key, Decimal(0)) + line.quantity
+    received = received_by_item(erp, po.po_number)
 
     # Quantities are summed per item so an invoice cannot split one PO line into several
     # lines that each look small enough.

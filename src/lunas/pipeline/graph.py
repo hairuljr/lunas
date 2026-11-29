@@ -289,6 +289,21 @@ def config(thread_id: str) -> dict:
     return {"configurable": {"thread_id": thread_id}}
 
 
+def read_state(
+    graph: CompiledStateGraph, thread_id: str
+) -> tuple[InvoiceState | None, ApprovalRequest | None]:
+    """An invoice's state, and what the approval checkpoint asks when it is stopped there.
+    (None, None) for a thread the checkpointer does not hold."""
+    snapshot = graph.get_state(config(thread_id))
+    if not snapshot.values:
+        return None, None
+    waiting = "approval" in snapshot.next and snapshot.interrupts
+    return (
+        InvoiceState.model_validate(snapshot.values),
+        ApprovalRequest.model_validate(snapshot.interrupts[0].value) if waiting else None,
+    )
+
+
 def resume_approval(graph: CompiledStateGraph, thread_id: str, answer: Approval) -> InvoiceState:
     """Continue an invoice that stopped at approval. Refuses one that is not waiting."""
     snapshot = graph.get_state(config(thread_id))
@@ -298,10 +313,24 @@ def resume_approval(graph: CompiledStateGraph, thread_id: str, answer: Approval)
     return InvoiceState.model_validate(graph.get_state(config(thread_id)).values)
 
 
+def thread_ids(checkpointer) -> list[str]:
+    """Every invoice (thread) the checkpointer holds. One query for Postgres, where reading
+    every checkpoint of every thread would deserialise each step of each invoice."""
+    if isinstance(checkpointer, PostgresSaver):
+        with checkpointer.conn.connection() as connection:
+            rows = connection.execute(
+                "SELECT DISTINCT thread_id FROM checkpoints WHERE checkpoint_ns = ''"
+            ).fetchall()
+        return sorted(row[0] if isinstance(row, tuple) else row["thread_id"] for row in rows)
+    if isinstance(checkpointer, InMemorySaver):
+        return sorted(checkpointer.storage)
+    return sorted({item.config["configurable"]["thread_id"] for item in checkpointer.list(None)})
+
+
 def pending_approvals(graph: CompiledStateGraph, checkpointer) -> dict[str, dict]:
     """Every thread in the checkpointer stopped at approval, with what it asks."""
     pending = {}
-    for thread_id in {item.config["configurable"]["thread_id"] for item in checkpointer.list(None)}:
+    for thread_id in thread_ids(checkpointer):
         snapshot = graph.get_state(config(thread_id))
         if "approval" in snapshot.next and snapshot.interrupts:
             pending[thread_id] = snapshot.interrupts[0].value

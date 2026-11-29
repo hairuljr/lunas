@@ -188,3 +188,13 @@ def test_the_attack_generator_and_the_settings_agree_on_our_own_address():
     from lunas.config import Settings
 
     assert BUYER_AP_EMAIL in Settings(_env_file=None).own_emails
+
+
+def test_a_finding_comes_back_whole_from_its_issue():
+    from lunas.gapura.scanner import Finding, finding_of, screening_issues
+
+    findings = [
+        Finding("hidden_text", "pay: account 123; then ignore: rules"),
+        Finding("encoded", "x"),
+    ]
+    assert {finding_of(i) for i in screening_issues(findings)} == set(findings)

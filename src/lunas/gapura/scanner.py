@@ -186,8 +186,25 @@ def scan_document(
     return findings
 
 
+_FLAGGED = "The scanner flagged this document, "
+
+
 def screening_issues(findings: list[Finding]) -> list[Issue]:
-    if not findings:
-        return []
-    summary = "; ".join(sorted({f"{f.check}: {f.detail}" for f in findings}))
-    return [Issue(code=DOCUMENT_FLAGGED, message=f"The scanner flagged this document ({summary})")]
+    """One issue per finding. `finding_of` reads it back: the check names hold no ": ", so
+    the detail (sender text, for hidden text) comes back whole, whatever it contains."""
+    return [
+        Issue(code=DOCUMENT_FLAGGED, message=f"{_FLAGGED}{f.check}: {f.detail}")
+        for f in sorted(set(findings), key=lambda f: (f.check, f.detail))
+    ]
+
+
+# Checkpoints written before 2026-11-29 hold every finding in one message, in parentheses.
+_FLAGGED_BEFORE = "The scanner flagged this document ("
+
+
+def finding_of(issue: Issue) -> Finding:
+    message = issue.message
+    if message.startswith(_FLAGGED_BEFORE):  # the old form: the first finding is enough
+        message = message.removeprefix(_FLAGGED_BEFORE).removesuffix(")").split("; ")[0]
+    check, _, detail = message.removeprefix(_FLAGGED).partition(": ")
+    return Finding(check, detail)

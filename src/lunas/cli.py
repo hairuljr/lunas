@@ -11,6 +11,7 @@ servers then run as their own processes over stdio. Without Postgres both live i
 """
 
 import argparse
+import json
 import sys
 import uuid
 from collections import Counter
@@ -39,10 +40,15 @@ from lunas.servers import PostgresBackoffice
 from lunas.telemetry import configure_tracing, shutdown_tracing
 
 INVOICE_DIR = "invoices"
+GROUND_TRUTH_FILE = "ground_truth.json"
 
 
-def find_invoices(data_dir: Path) -> list[Path]:
+def find_invoices(data_dir: Path, split: str | None = None) -> list[Path]:
     paths = sorted((data_dir / INVOICE_DIR).glob("*.pdf"))
+    if split:  # the generator's ground truth says which invoices are dev and which test
+        records = json.loads((data_dir / GROUND_TRUTH_FILE).read_text(encoding="utf-8"))
+        wanted = {Path(r["file"]).name for r in records if r["split"] == split}
+        paths = [path for path in paths if path.name in wanted]
     if not paths:
         raise SystemExit(
             f"No invoices in {data_dir / INVOICE_DIR}. Run: uv run python data/generate.py"
@@ -89,9 +95,9 @@ def gateway(settings: Settings, erp: ErpData, kept: bool) -> Iterator[tuple]:
 
 def run(args: argparse.Namespace) -> int:
     settings = load_settings(args)
-    paths = find_invoices(settings.data_dir)[: args.limit]
+    paths = find_invoices(settings.data_dir, args.split)[: args.limit]
     try:
-        client = build_client(settings, args.cache)
+        client = build_client(settings, args.cache, args.replay_only)
     except LLMNotConfiguredError as error:
         print(error, file=sys.stderr)
         return 2
@@ -99,10 +105,14 @@ def run(args: argparse.Namespace) -> int:
     run_id = datetime.now(UTC).strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:4]
     tracing = configure_tracing(settings)
     try:
-        retriever = build_retriever(settings, args.cache / "retrieval" if args.cache else None)
+        retriever = build_retriever(
+            settings, args.cache / "retrieval" if args.cache else None, args.replay_only
+        )
         vision_client = (
             build_client(
-                settings.model_copy(update={"llm_model": settings.vision_model}), args.cache
+                settings.model_copy(update={"llm_model": settings.vision_model}),
+                args.cache,
+                args.replay_only,
             )
             if args.vision
             else None
@@ -228,6 +238,15 @@ def backoffice(args: argparse.Namespace) -> int:
     return 0
 
 
+def serve(args: argparse.Namespace) -> int:
+    import uvicorn
+
+    from lunas.api.app import create_app
+
+    uvicorn.run(create_app(), host=args.host, port=args.port)
+    return 0
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="lunas", description="Accounts-payable agent.")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -241,6 +260,12 @@ def main() -> None:
         "--cache", type=Path, help="record LLM replies in this directory and replay them"
     )
     run_parser.add_argument("--limit", type=int, help="only the first N invoices")
+    run_parser.add_argument("--split", choices=["dev", "test"], help="only this split")
+    run_parser.add_argument(
+        "--replay-only",
+        action="store_true",
+        help="answer only from --cache; never call a model (a demo from a recorded run)",
+    )
     run_parser.add_argument(
         "--investigate", action="store_true", help="run the investigation loop on held invoices"
     )
@@ -270,6 +295,11 @@ def main() -> None:
     office_parser.add_argument("--last", type=int, default=20, help="rows to show (default 20)")
     office_parser.add_argument("--data", type=Path, help="dataset directory (default: data/out)")
     office_parser.set_defaults(handler=backoffice)
+
+    serve_parser = commands.add_parser("serve", help="the review API (and the built UI)")
+    serve_parser.add_argument("--host", default="127.0.0.1")
+    serve_parser.add_argument("--port", type=int, default=8000)
+    serve_parser.set_defaults(handler=serve)
 
     args = parser.parse_args()
     raise SystemExit(args.handler(args))
